@@ -2,9 +2,9 @@
 
 A catalog query: English caption in, a relevance score in `[0, 1]` out, top-1 image from the gallery. Image tower is frozen **ResNet50** (ImageNet). Text tower is **all-MiniLM-L6-v2**. A small **MLP** reads the concatenated L2-normalized pair.
 
-Live write-up: **[danlikendy.github.io/text-to-image-search-projcet](https://danlikendy.github.io/text-to-image-search-projcet/)**
+[Training and search notebook](notebooks/eda_and_training.ipynb) · [Run guide](docs/RUN.md)
 
-This is **not** CLIP. The two towers never saw each other during pretraining. The MLP is what has to learn the joint space. Retrieval top-1 on a 100-image hold-out is weak; ranking MAE is where the work actually shows.
+**Pair scoring and retrieval answer different questions.** The MLP reduced validation MAE from 0.214 to 0.163, but the labeled image ranked first in 0 of 10 example queries. The two frozen encoders were trained separately.
 
 Queries that mention children are refused (legal constraint on the catalog).
 
@@ -33,7 +33,7 @@ Queries that mention children are refused (legal constraint on the catalog).
 | Ridge (α=10) | 0.197 | 0.723 |
 | **MLP (128)** | **0.163** | **0.836** |
 
-Ten random test queries, top-1 vs the labeled photo: **0/10**. Expected with unaligned towers. I leave the number here so nobody reads 0.836 AUC as “the search works.”
+The ten-query demonstration is too small to estimate retrieval quality reliably. A full evaluation should rank the entire gallery for each eligible query, report Recall@1/5/10 and MRR, and compare with a jointly trained image–text encoder on the same gallery. Pairwise ROC-AUC cannot substitute for these metrics.
 
 ## Run
 
