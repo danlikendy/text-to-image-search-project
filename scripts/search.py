@@ -36,8 +36,15 @@ def main() -> None:
         print(f"No catalog cache at {args.catalog}", file=sys.stderr)
         sys.exit(1)
 
-    blob = np.load(args.catalog, allow_pickle=True)
-    catalog = {str(n): blob["vectors"][i] for i, n in enumerate(blob["names"])}
+    with np.load(args.catalog, allow_pickle=False) as blob:
+        names, vectors = blob["names"], blob["vectors"]
+        if names.ndim != 1 or names.dtype.kind != "U" or not len(names):
+            parser.error("Expected a non-empty Unicode names array.")
+        if vectors.shape != (len(names), 2048) or not np.isfinite(vectors).all():
+            parser.error("Expected one finite 2048-vector per image.")
+        if len(set(names)) != len(names):
+            parser.error("Duplicate catalog names.")
+        catalog = dict(zip(names.tolist(), vectors))
     hit, _ = SearchIndex().search(args.query, catalog)
     if hit.blocked:
         print(hit.message)
