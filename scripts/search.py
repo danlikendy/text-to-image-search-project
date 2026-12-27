@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import csv
+import json
 import sys
 from pathlib import Path
 
@@ -17,7 +19,9 @@ from src.search import SearchIndex
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Text → image search")
-    parser.add_argument("query", help="English scene description")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("query", nargs="?", help="English scene description")
+    mode.add_argument("--evaluate", type=Path, help="Pipe-delimited test queries")
     parser.add_argument(
         "--catalog",
         type=Path,
@@ -44,8 +48,18 @@ def main() -> None:
             parser.error("Expected one finite 2048-vector per image.")
         if len(set(names)) != len(names):
             parser.error("Duplicate catalog names.")
+        if len(set(names.tolist())) != len(names) or any(not name.strip() for name in names):
+            parser.error("Catalog names must be nonempty and unique.")
         catalog = dict(zip(names.tolist(), vectors))
-    hit, _ = SearchIndex().search(args.query, catalog)
+    index = SearchIndex()
+    if args.evaluate:
+        from src.ranking import evaluate_gallery
+        with args.evaluate.open(encoding="utf-8-sig", newline="") as stream:
+            rows = csv.DictReader(stream, delimiter="|")
+            queries = ((r["query_id"], r["query_text"], r["image"]) for r in rows)
+            print(json.dumps(evaluate_gallery(queries, catalog, index.search), indent=2))
+        return
+    hit, _ = index.search(args.query, catalog)
     if hit.blocked:
         print(hit.message)
         return

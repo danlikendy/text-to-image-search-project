@@ -35,7 +35,13 @@ Queries that mention children are refused (legal constraint on the catalog).
 | Ridge (α=10) | 0.197 | 0.723 |
 | **MLP (128)** | **0.163** | **0.836** |
 
-The ten-query demonstration is too small to estimate retrieval quality reliably. A full evaluation should rank the entire gallery for each eligible query, report Recall@1/5/10 and MRR, and compare with a jointly trained image–text encoder on the same gallery. Pairwise ROC-AUC cannot substitute for these metrics.
+The ten-query demonstration is too small to estimate retrieval quality reliably. Run the full-gallery evaluation with trusted local model artifacts and the matching, policy-filtered catalog.
+
+```bash
+python scripts/search.py --evaluate data/test_queries.csv
+```
+
+The evaluator reports eligible and blocked counts, gallery size, Recall@1/5/10 and MRR. It requires a single labeled match per eligible query and fails on missing targets. Each query is encoded once. Raw scores determine rank, with exact ties broken by filename. Only the displayed top score is clipped. Compare a jointly trained encoder on identical queries and candidates before drawing conclusions about either architecture. Pairwise ROC-AUC cannot substitute for these metrics.
 
 [Ranking metrics](src/ranking.py) accept one-based ranks for one labeled match per query. Export catalog names as NumPy Unicode arrays (`dtype=str`) and vectors as finite numeric rows of length 2048. Legacy object arrays require re-export. Only use trusted local joblib artifacts.
 

@@ -60,6 +60,21 @@ class SearchIndex:
     ) -> Tuple[SearchHit, Dict[str, float]]:
         if query_blocked(query):
             return SearchHit(None, None, True, DISCLAIMER), {}
-        scores = {name: self.score(query, vec) for name, vec in catalog.items()}
+        if not query.strip() or not catalog:
+            raise ValueError("Expected a query and a nonempty gallery")
+        names = sorted(catalog)
+        vectors = np.stack([catalog[key] for key in names])
+        if vectors.shape != (len(names), 2048) or not np.isfinite(vectors).all():
+            raise ValueError("Invalid image vectors")
+        if self._model is None:
+            self.load()
+        # Encode once per query. Preserve raw scores to avoid clipping ties.
+        text = self._text_norm.transform(self.encode_text(query).reshape(1, -1))
+        images = self._img_norm.transform(vectors)
+        pairs = np.hstack([images, np.repeat(text, len(names), axis=0)])
+        raw = np.asarray(self._model.predict(pairs)).reshape(-1)
+        if len(raw) != len(names) or not np.isfinite(raw).all():
+            raise ValueError("Invalid predictions")
+        scores = dict(zip(names, raw.tolist()))
         best = max(scores, key=scores.get)
-        return SearchHit(best, scores[best], False), scores
+        return SearchHit(best, float(np.clip(scores[best], 0, 1)), False), scores
