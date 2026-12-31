@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 import sys
 from pathlib import Path
@@ -15,13 +14,18 @@ import numpy as np
 
 from src.config import ARTIFACTS_DIR, CACHE_DIR
 from src.search import SearchIndex
+from src.filter import query_blocked
+from src.config import DISCLAIMER
+from src.protocol import test_manifest
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Text → image search")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("query", nargs="?", help="English scene description")
-    mode.add_argument("--evaluate", type=Path, help="Pipe-delimited test queries")
+    mode.add_argument(
+        "--evaluate", type=Path, help="Complete pipe-delimited test manifest"
+    )
     parser.add_argument(
         "--catalog",
         type=Path,
@@ -30,6 +34,9 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    if args.query and query_blocked(args.query):
+        print(DISCLAIMER)
+        return
     if not (ARTIFACTS_DIR / "mlp.joblib").exists():
         print(
             "No artifacts/. Train from the notebook (or dump mlp + normalizers to artifacts/).",
@@ -46,18 +53,30 @@ def main() -> None:
             parser.error("Expected a non-empty Unicode names array.")
         if vectors.shape != (len(names), 2048) or not np.isfinite(vectors).all():
             parser.error("Expected one finite 2048-vector per image.")
-        if len(set(names)) != len(names):
-            parser.error("Duplicate catalog names.")
-        if len(set(names.tolist())) != len(names) or any(not name.strip() for name in names):
+        if len(set(names.tolist())) != len(names) or any(
+            not name.strip() for name in names
+        ):
             parser.error("Catalog names must be nonempty and unique.")
         catalog = dict(zip(names.tolist(), vectors))
+    rows, expected, counts = (
+        test_manifest(args.evaluate) if args.evaluate else test_manifest()
+    )
+    if args.evaluate and set(expected) != set(test_manifest()[1]):
+        parser.error("Evaluation gallery differs from the reference policy.")
+    if set(catalog) != set(expected):
+        parser.error(
+            "Cache differs from eligible gallery. Rebuild from the full manifest."
+        )
     index = SearchIndex()
     if args.evaluate:
         from src.ranking import evaluate_gallery
-        with args.evaluate.open(encoding="utf-8-sig", newline="") as stream:
-            rows = csv.DictReader(stream, delimiter="|")
-            queries = ((r["query_id"], r["query_text"], r["image"]) for r in rows)
-            print(json.dumps(evaluate_gallery(queries, catalog, index.search), indent=2))
+
+        result = evaluate_gallery(
+            rows.itertuples(index=False, name=None), catalog, index.search
+        )
+        if result["blocked"] or result["eligible"] != counts["eligible"]:
+            raise ValueError("Query gate changed after manifest preparation")
+        print(json.dumps({**result, **counts}, indent=2))
         return
     hit, _ = index.search(args.query, catalog)
     if hit.blocked:
