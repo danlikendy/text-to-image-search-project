@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>A good pair score can miss the right image · Artem Tsygantsov</title><meta name="description" content="A relevance model reduced validation error. In ten sample searches, the labeled image never ranked first.">
+<title>Does the query change the ranking? · Artem Tsygantsov</title><meta name="description" content="A model can use every word in a caption and still return the same photo for every search. Try changing the text contribution below.">
 <meta name="color-scheme" content="light">
 <style>
 :root{color-scheme:only light;background:#fff;color:#161616;--rule:#e2e2e2;--muted:#575757}
@@ -42,16 +42,26 @@ dl{display:block;padding:10px 0}dl div{display:flex;align-items:baseline;justify
 form{padding:16px}input{height:36px}footer{padding-inline:8px}footer span{margin:0;width:100%}
 }
 </style></head><body>
-<main id="study"><header><small>Applied machine learning · Retrieval</small><h1>A good pair score can miss the right image</h1><p>A relevance model reduced validation error. In ten sample searches, the labeled image never ranked first.</p></header>
-<dl><div><dt>Photos</dt><dd>1,000</dd></div><div><dt>Pair MAE</dt><dd>0.163</dd></div><div><dt>Top-1 demo</dt><dd>0/10</dd></div></dl>
-<h2>Two different tasks</h2><p>Frozen ResNet50 and MiniLM encoders represent images and captions separately. A small neural network scores their concatenated vectors. Splitting by image keeps the same photo out of both sides of the validation boundary.</p><p>Mean absolute error fell from 0.214 for a constant predictor to 0.197 for Ridge and 0.163 for the neural network. A low average error across pairs can coexist with a poor ordering of the best candidates.</p>
+<main id="study"><header><small>Applied machine learning · Retrieval</small><h1>Does the query change the ranking?</h1><p>A model can use every word in a caption and still return the same photo for every search. Try changing the text contribution below.</p></header>
+<dl><div><dt>Test captions</dt><dd>500</dd></div><div><dt>Scored by baseline</dt><dd>285</dd></div><div><dt>Eligible photos</dt><dd>57</dd></div></dl>
+<h2>Why the same photo wins</h2>
+<p>Ridge scores a concatenated image and text vector by adding an image term, a text term and an intercept. For a fixed query, every photo gets the same text term. Subtract two scores and it cancels.</p>
+<form id="additive"><label>Text contribution<b id="term"></b><input id="shift" aria-label="Text contribution" type="range" min="-50" max="50" value="0"></label>
+<output id="pair" aria-live="polite"></output><button type="reset">Reset scores</button></form>
+<p>These two scores are illustrative. A nonlinear network can learn interactions between words and images. To see whether it did, measure where each target ranks across the gallery.</p>
+<h2>What happened to the ten searches?</h2>
+<p>The original notebook skipped the first caption, sampled ten of the remaining 499 and counted four refusals as misses. The reported zero hits mixed two decisions. The revised protocol counts refusals separately.</p>
+<p>Across all 500 captions the keyword filter blocks 166 directly. If any caption flags a photo, we exclude that photo from the gallery. This removes 43 of 100 photos and leaves another 49 captions without an eligible target. We evaluate the remaining 285 captions against the same 57 photos.</p>
+<h2>How well can a fixed list do?</h2>
+<p>Each retained photo has five captions. Any single ordering shared by every query therefore gets exactly 1 in 57 first choices right. Sorting by filename gives 1.75% Recall@1, 8.77% Recall@5 and 17.54% Recall@10. The corresponding mean reciprocal rank is 0.0812.</p>
+<p>These values come from the caption manifest. The revised neural model still needs to be trained and scored.</p>
 <h2>Why ranking uses raw scores</h2><p>Suppose two candidates score 1.1 and 1.2. Clipping both to 1 before sorting erases the difference. The evaluator ranks first, clips only the display value and resolves exact ties by filename. This synthetic example explains the scoring rule. The historical ten queries have not been rescored.</p><h2>Change the ranking</h2><p>Choose the rank of the single relevant image for each of three hypothetical queries. Compare hit rate with mean reciprocal rank.</p>
 <form id="lab"><div id="inputs"></div><output aria-live="polite" id="result"></output><button type="reset">Reset inputs</button></form>
 <small>All calculations run in your browser. Inputs stay on this device.</small>
-<h2>Interpretation and limits</h2><p>Ten queries provide limited evidence. A stronger comparison would evaluate all eligible captions against the same gallery and include a jointly trained image–text encoder. The widget illustrates the metric without loading model weights.</p>
+<h2>Interpretation and limits</h2><p>One label per query rewards recovery of the source photo. Other photos may also fit the caption. Compare a jointly trained encoder on exactly the same candidates, and group uncertainty estimates by source photo. Both widgets use examples without model weights.</p>
 </main><footer><a href="https://danlikendy.github.io/danlikendy/">All studies</a><a href="https://github.com/danlikendy/text-to-image-search-project#readme">Project README</a><a href="https://github.com/danlikendy/text-to-image-search-project/blob/main/docs/index.html">Page source</a><span>© 2026 Artem Tsygantsov</span></footer>
 <script>
-const fields=[["First query",1,100,2],["Second query",1,100,4],["Third query",1,100,8]];
+const fields=[["First query",1,57,2],["Second query",1,57,4],["Third query",1,57,8]];
 const form=document.querySelector('#lab');
 const inputs=fields.map(([name,min,max,value,step=1])=>{
   const label=document.createElement('label'), input=document.createElement('input'), number=document.createElement('b');
@@ -70,6 +80,20 @@ function render(){
 }
 function calculate(r){const hit=k=>r.filter(x=>x<=k).length;return 'Recall@1 '+hit(1)+'/3 · Recall@5 '+hit(5)+'/3 · MRR '+(r.reduce((s,v)=>s+1/v,0)/3).toFixed(3)}
 form.oninput=render;
-form.onreset=()=>requestAnimationFrame(render);
+function reset(event, update){
+  event.preventDefault();
+  for(const input of event.currentTarget.querySelectorAll('input')) input.value=input.defaultValue;
+  update();
+}
+form.onreset=e=>reset(e,render);
+const demo=document.querySelector('#additive');
+function compare(){
+  const t=Number(document.querySelector('#shift').value);
+  document.querySelector('#term').textContent=(t/100).toFixed(2);
+  document.querySelector('#pair').textContent='Photo A '+((65+t)/100).toFixed(2)+' · Photo B '+((40+t)/100).toFixed(2)+' · A leads by 0.25';
+}
+demo.oninput=compare;
+demo.onreset=e=>reset(e,compare);
+compare();
 render();
 </script></body></html> 

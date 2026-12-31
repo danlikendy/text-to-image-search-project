@@ -1,26 +1,7 @@
-# API
+# Evaluation contract
 
-## Target
-
-`expert_majority(votes)` — 2-of-3 on `{1,2,3,4}`. Tie-all-different → drop the pair.
-
-`blend_target(expert, crowd_share)` — `(score-1)/3`, then `0.6 × expert + 0.4 × crowd` when crowd is present.
-
-## Filter
-
-`query_blocked(text)` — regex on child-related English.
-
-`banned_images_from_queries(ids, texts)` — if the caption under a `query_id` matches, the image prefix of that id is out of train.
-
-## `SearchIndex`
-
-`load()` from `artifacts/`. `search(query, catalog)` → `SearchHit` + per-image scores. Catalog is `{filename: (2048,) ndarray}`.
-
-Blocked queries never touch the MLP.
-
-## CLI
-
-```bash
-python scripts/download_dataset.py [--data-dir data] [--force]
-python scripts/search.py "…" [--catalog cache/test_image_embeddings.npz]
-```
+- `training_pairs()` removes flagged candidate and source photos before joining expert and crowd tables on image and query ID. Two expert votes must agree. Map their rating to (rating − 1) / 3. Use 60% expert and 40% crowd yes share where available, otherwise use the expert alone.
+- `cold_split(pairs)` assigns 30% of the sorted union of photo IDs to validation using seed 42. Keep pairs with both endpoints in one partition and exclude normalized validation captions from training.
+- `test_manifest()` validates unique query IDs and complete gallery coverage. Each query ID must identify its target before the # separator. Keyword matches exclude all captions of the associated photo. The filter cannot inspect image content.
+- `SearchIndex.search(query, catalog)` rejects flagged text before encoding. It expects a prefiltered mapping from filename to finite 2,048-dimensional vector. The CLI checks the cached names against the manifest. It reads Unicode names and numeric vectors without pickle.
+- `evaluate_gallery` ranks raw model outputs in descending order with filename as the tie-breaker. Only the displayed best score is clipped to [0, 1]. Recall@k is the fraction of eligible targets in the first k positions. MRR averages reciprocal one-based ranks. The CLI reports blocked captions and excluded targets separately.
